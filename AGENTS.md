@@ -214,3 +214,29 @@ These directories also have their own `AGENTS.md`. Read it before you work in th
 
 - `packages/model-driver-mediapipe/`
 - `services/computer-use-mcp/`
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in the Jira project `AIRI`, through the T3 Code issue tools. Pull requests live on GitHub. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The default role labels, used as Jira labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Two contexts: client (`GLOSSARY.md`, `docs/ai/adr/`) and server (`server/GLOSSARY.md`, `server/docs/ai/adr/`). See `docs/agents/domain.md`.
+
+### Requirements
+
+`docs/ai/requirements/`, with `trace.md` and the `BR`, `FR`, and `NFR` IDs. There is no legacy code. See `docs/agents/requirements.md`.
+
+### Process maps
+
+`docs/ai/process/`. See `docs/agents/process.md`.
+
+### Tech stack
+
+`docs/ai/stack.md`. See `docs/agents/stack.md`.
