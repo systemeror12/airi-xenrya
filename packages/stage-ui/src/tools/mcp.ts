@@ -1,114 +1,21 @@
-import type { ExecutableTool, JSONSchema7, Tool, ToolExecuteOptions, ToolResultPartContent } from '@xsai/text'
+import type { ExecutableTool, JSONSchema7, Tool } from '@xsai/text'
 
-import type { ToolAttributionContext } from '../types/chat'
 import type { McpToolDescriptor } from '../types/mcp'
+import type { McpExecutionOptions, McpToolRuntime } from './mcp-client'
 
-import { errorMessageFrom } from '@moeru/std'
 import { tool } from '@xsai/text'
 import { z } from 'zod'
 
-export type { McpToolDescriptor } from '../types/mcp'
+import { McpToolClient } from './mcp-client'
 
-/**
- * Payload for invoking an MCP tool through a runtime-specific transport.
- *
- * Use when:
- * - A runtime needs to forward a tool invocation into the MCP layer
- *
- * Expects:
- * - `name` matches a descriptor returned from `listTools`
- * - `arguments` is a JSON-compatible object when provided
- *
- * Returns:
- * - The MCP tool call input envelope
- */
-export interface McpCallToolPayload {
-  name: string
-  arguments?: Record<string, unknown>
-}
-
-/** Application execution context. It is separate from the model-facing MCP argument JSON. */
-export interface McpExecutionOptions extends ToolExecuteOptions {
-  attribution?: ToolAttributionContext & { toolCallId?: string }
-}
-
-/** Describes whether the MCP transport returned a response for one call. */
-export type McpDispatchOutcome = 'response_received' | 'failed_before_dispatch' | 'outcome_unknown'
-
-/**
- * Result returned from an MCP tool invocation.
- *
- * Use when:
- * - An MCP runtime returns tool output back to the shared LLM layer
- *
- * Expects:
- * - Error responses set `isError` when the tool execution failed
- *
- * Returns:
- * - Structured and unstructured MCP tool output
- */
-export interface McpCallToolResult {
-  content?: Array<Record<string, unknown>>
-  structuredContent?: Record<string, unknown>
-  toolResult?: unknown
-  isError?: boolean
-  /** `outcome_unknown` means that the call can have produced an external side effect. */
-  dispatchOutcome?: McpDispatchOutcome
-}
-
-/**
- * Runtime contract for wiring MCP tool discovery and execution into `stage-ui`.
- *
- * Use when:
- * - A concrete runtime such as Electron needs to provide MCP access without a singleton bridge
- *
- * Expects:
- * - `listTools` supports exact names when the transport can scope discovery
- * - The Host enforces tool availability and permission for each `callTool`
- * - Each `callTool` call can produce side effects. Do not retry when the outcome is unknown.
- *
- * Returns:
- * - An object that can back `createMcpTools`
- */
-export interface McpToolRuntime {
-  listTools: (name?: string) => Promise<McpToolDescriptor[]>
-  callTool: (payload: McpCallToolPayload, options?: McpExecutionOptions) => Promise<McpCallToolResult>
-}
-
-function errorResult(dispatchOutcome: McpDispatchOutcome, error: unknown): McpCallToolResult {
-  return {
-    dispatchOutcome,
-    isError: true,
-    content: [{ type: 'text', text: errorMessageFrom(error) ?? 'Unknown error.' }],
-  }
-}
-
-/**
- * Returns an MCP result in the `@xsai/text` tool-result shape: a string, or text and image parts.
- *
- * A result with an image keeps its parts, plus one text part with the result metadata (`isError`,
- * `structuredContent`, and `dispatchOutcome`). Any other result is one JSON string, so the model
- * still reads that metadata.
- */
-function projectMcpToolResult(result: McpCallToolResult): string | ToolResultPartContent[] {
-  if (!result.content?.some(part => part.type === 'image'))
-    return JSON.stringify(result)
-
-  const { content, ...metadata } = result
-  const parts = content.map<ToolResultPartContent>((part) => {
-    if (part.type === 'image') {
-      if (typeof part.data !== 'string' || !part.data || typeof part.mimeType !== 'string' || !/^image\/[\w.+-]+$/i.test(part.mimeType))
-        return { type: 'text', text: 'The MCP server returned an invalid image block.' }
-      return { type: 'image', data: `data:${part.mimeType};base64,${part.data}` }
-    }
-    if (part.type === 'text' && typeof part.text === 'string')
-      return { type: 'text', text: part.text }
-    return { type: 'text', text: JSON.stringify(part) }
-  })
-  if (Object.keys(metadata).length > 0)
-    parts.push({ type: 'text', text: JSON.stringify(metadata) })
-  return parts
-}
+export type {
+  McpCallToolPayload,
+  McpCallToolResult,
+  McpDispatchOutcome,
+  McpExecutionOptions,
+  McpToolDescriptor,
+  McpToolRuntime,
+} from './mcp-client'
 
 /**
  * Controls whether the generic MCP router is put in the model's default tool
@@ -150,19 +57,6 @@ function namespacedDirectToolName(serverName: string, toolName: string) {
     hash = Math.imul(hash ^ character.charCodeAt(0), 16777619)
   const suffix = `_${(hash >>> 0).toString(36)}`
   return `${name.slice(0, 64 - suffix.length)}${suffix}`
-}
-
-/** Limits the memory of one tool set in a long-lived session. The oldest outcome leaves first. */
-const MAX_ENDED_DISCOVERIES = 256
-
-/**
- * Identifies one discovery target in one assistant turn. A null target is the full catalog.
- * Without a turn ID, the call has no turn scope and the result is undefined.
- */
-function discoveryKeyFrom(attribution: McpExecutionOptions['attribution'], target: string | null) {
-  if (!attribution?.turnId)
-    return undefined
-  return JSON.stringify([attribution.sessionId, attribution.turnId, target])
 }
 
 /** Shared execution contract for Chat, background recipes, and Agent runs. */
@@ -211,48 +105,10 @@ export const MCP_AGENT_EXECUTION_PROMPT = [
  * `proxy: 'active'` (an intentionally model-visible route).
  */
 export async function createMcpTools(runtime: McpToolRuntime, registration: McpToolRegistration = {}): Promise<McpRuntimeTool[]> {
-  const index = registration?.servers?.length
+  const index = registration.servers?.length
     ? ` Servers at registration: ${JSON.stringify(registration.servers)}. Discovery returns the live catalog.`
     : ''
-  const proxyServers = registration.proxyServers === undefined
-    ? undefined
-    : new Set(registration.proxyServers)
-
-  function isProxyTarget(name: string) {
-    if (!proxyServers)
-      return true
-
-    const separatorIndex = name.indexOf('::')
-    return separatorIndex > 0 && proxyServers.has(name.slice(0, separatorIndex))
-  }
-
-  // Keys of discoveries that ended without a usable descriptor, in insertion order.
-  const endedDiscoveries = new Set<string>()
-
-  function endDiscovery(key: string | undefined) {
-    if (!key)
-      return
-
-    endedDiscoveries.add(key)
-    if (endedDiscoveries.size > MAX_ENDED_DISCOVERIES) {
-      const oldest = endedDiscoveries.keys().next().value
-      if (oldest !== undefined)
-        endedDiscoveries.delete(oldest)
-    }
-  }
-
-  async function execute(payload: McpCallToolPayload, options?: McpExecutionOptions) {
-    if (options?.signal?.aborted)
-      return projectMcpToolResult(errorResult('failed_before_dispatch', options.signal.reason))
-
-    try {
-      return projectMcpToolResult(await runtime.callTool(payload, options))
-    }
-    catch (error) {
-      // Cancellation can hide the reply after the Host sends the action.
-      return projectMcpToolResult(errorResult('outcome_unknown', error))
-    }
-  }
+  const client = new McpToolClient(runtime, { proxyServers: registration.proxyServers })
 
   const proxies: McpRuntimeTool[] = registration.proxy && registration.proxy !== 'none'
     ? [
@@ -260,67 +116,14 @@ export async function createMcpTools(runtime: McpToolRuntime, registration: McpT
           name: MCP_LIST_TOOL_NAME,
           description: `List tools from connected MCP servers. Call this when the current direct tool catalog is insufficient. Use Computer Use tools for games, browsers, and GUI tasks. Use Terminal for processes, CLI, and files. Do not call Terminal as a preflight. Never inject keyboard or mouse input through Shell to bypass Host authorization.${index}`,
           strict: true,
-          execute: async ({ name }, options?: McpExecutionOptions) => {
-            const discoveryError = (text: string) => JSON.stringify({ isError: true, content: [{ type: 'text', text }] })
-            const unavailable = (toolName: string) => discoveryError(`MCP tool is unavailable or disabled: ${toolName}`)
-            if (name && !isProxyTarget(name))
-              return unavailable(name)
-
-            const discoveryKey = discoveryKeyFrom(options?.attribution, name || null)
-            if (discoveryKey && endedDiscoveries.has(discoveryKey)) {
-              return discoveryError(name
-                ? `MCP tool discovery for ${name} already ended for this assistant turn. Do not look up this tool again during this turn.`
-                : 'MCP tool discovery already ended for this assistant turn. Do not list the MCP tool catalog again during this turn.')
-            }
-
-            try {
-              const tools = (await runtime.listTools(name || undefined))
-                .filter(tool => tool.exposure !== 'disabled')
-                .filter(tool => isProxyTarget(tool.name))
-              if (name) {
-                const selected = tools.find(tool => tool.name === name)
-                if (selected)
-                  return JSON.stringify([selected])
-
-                endDiscovery(discoveryKey)
-                return unavailable(name)
-              }
-              if (tools.length === 0) {
-                endDiscovery(discoveryKey)
-                return 'No MCP tools are available. Do not retry discovery during this assistant turn.'
-              }
-
-              return JSON.stringify(tools)
-            }
-            catch (error) {
-              endDiscovery(discoveryKey)
-              return discoveryError(`MCP tool discovery failed: ${errorMessageFrom(error) ?? 'Unknown error.'}`)
-            }
-          },
+          execute: ({ name }, options?: McpExecutionOptions) => client.discover(name, options),
           inputSchema: z.object({ name: z.string().nullish().describe('Exact server::tool name for one current schema. Use null for the current catalog.') }).strict(),
         }),
         tool({
           name: MCP_CALL_TOOL_NAME,
           description: 'Call an MCP tool by name. Use builtIn_mcpListTools first to get available tool names.',
           strict: true,
-          execute: async ({ name, arguments: argsJson }, options?: McpExecutionOptions) => {
-            let args: Record<string, unknown> = {}
-            try {
-              options?.signal?.throwIfAborted()
-              if (!isProxyTarget(name)) {
-                return projectMcpToolResult(errorResult('failed_before_dispatch', new Error(`MCP server is not available through secondary routing: ${name}`)))
-              }
-              const parsed = argsJson ? JSON.parse(argsJson) : {}
-              if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-                return projectMcpToolResult(errorResult('failed_before_dispatch', new Error('MCP tool arguments must be a JSON object.')))
-              args = parsed
-            }
-            catch (error) {
-              return projectMcpToolResult(errorResult('failed_before_dispatch', error))
-            }
-
-            return await execute({ name, arguments: args }, options)
-          },
+          execute: ({ name, arguments: argumentsJson }, options?: McpExecutionOptions) => client.invokeProxy(name, argumentsJson, options),
           // NOTICE:
           // OpenAI rejects the schemas that z.unknown() and z.record() produce here.
           // They omit `type` or include `propertyNames`, so arguments use a JSON string.
@@ -368,7 +171,7 @@ export async function createMcpTools(runtime: McpToolRuntime, registration: McpT
     // MCP schemas retain their optional fields. Strict conversion can make them
     // required and nullable, although the server rejects null instead of omission.
     strict: false,
-    execute: (arguments_, options?: McpExecutionOptions) => execute({ name: descriptor.name, arguments: arguments_ as Record<string, unknown> }, options),
+    execute: (arguments_, options?: McpExecutionOptions) => client.invoke({ name: descriptor.name, arguments: arguments_ as Record<string, unknown> }, options),
   }))
 
   return [
