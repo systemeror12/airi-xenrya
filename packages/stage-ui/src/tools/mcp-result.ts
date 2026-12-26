@@ -4,21 +4,30 @@ import type { McpCallToolResult, McpDiscoveryResult } from './mcp-client'
 
 import { errorMessageFrom } from '@moeru/std'
 
-export function formatMcpDiscoveryError(text: string): string {
-  return JSON.stringify({
-    isError: true,
-    content: [{ type: 'text', text }],
-  })
-}
+export type McpDiscoveryOutput
+  = | McpDiscoveryResult
+    | { ok: false, reason: 'ended', name?: string | null }
 
-export function formatMcpDiscoveryResult(result: McpDiscoveryResult): string {
+export function formatMcpDiscoveryResult(result: McpDiscoveryOutput): string {
   if (result.ok)
     return JSON.stringify(result.tools)
-  if (result.reason === 'unavailable')
-    return formatMcpDiscoveryError(`MCP tool is unavailable or disabled: ${result.name}`)
   if (result.reason === 'empty')
     return 'No MCP tools are available. Do not retry discovery during this assistant turn.'
-  return formatMcpDiscoveryError(`MCP tool discovery failed: ${result.message}`)
+
+  let text: string
+  if (result.reason === 'unavailable') {
+    text = `MCP tool is unavailable or disabled: ${result.name}`
+  }
+  else if (result.reason === 'ended') {
+    text = result.name
+      ? `MCP tool discovery for ${result.name} already ended for this assistant turn. Do not look up this tool again during this turn.`
+      : 'MCP tool discovery already ended for this assistant turn. Do not list the MCP tool catalog again during this turn.'
+  }
+  else {
+    text = `MCP tool discovery failed: ${result.message}`
+  }
+
+  return JSON.stringify({ isError: true, content: [{ type: 'text', text }] })
 }
 
 /** Keeps `isError`, `structuredContent`, and `dispatchOutcome` readable to the model alongside image parts. */
@@ -42,29 +51,50 @@ export function projectMcpToolResult(result: McpCallToolResult): string | ToolRe
   return parts
 }
 
-export function formatMcpCallRejection(error: unknown): string | ToolResultPartContent[] {
-  return projectMcpToolResult({
-    dispatchOutcome: 'failed_before_dispatch',
-    isError: true,
-    content: [{ type: 'text', text: errorMessageFrom(error) ?? 'Unknown error.' }],
-  })
-}
-
-export type ParsedMcpProxyArguments
+export type PreparedMcpProxyCall
   = | { ok: true, arguments: Record<string, unknown> }
-    | { ok: false, error: unknown }
+    | { ok: false, result: string | ToolResultPartContent[] }
 
-export function parseMcpProxyArguments(argumentsJson: string): ParsedMcpProxyArguments {
+export function prepareMcpProxyCall(
+  name: string,
+  argumentsJson: string,
+  allowed: boolean,
+): PreparedMcpProxyCall {
+  if (!allowed) {
+    return {
+      ok: false,
+      result: projectMcpToolResult({
+        dispatchOutcome: 'failed_before_dispatch',
+        isError: true,
+        content: [{ type: 'text', text: `MCP server is not available through secondary routing: ${name}` }],
+      }),
+    }
+  }
   if (!argumentsJson)
     return { ok: true, arguments: {} }
 
   try {
     const parsed: unknown = JSON.parse(argumentsJson)
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-      return { ok: false, error: new Error('MCP tool arguments must be a JSON object.') }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return {
+        ok: false,
+        result: projectMcpToolResult({
+          dispatchOutcome: 'failed_before_dispatch',
+          isError: true,
+          content: [{ type: 'text', text: 'MCP tool arguments must be a JSON object.' }],
+        }),
+      }
+    }
     return { ok: true, arguments: parsed as Record<string, unknown> }
   }
   catch (error) {
-    return { ok: false, error }
+    return {
+      ok: false,
+      result: projectMcpToolResult({
+        dispatchOutcome: 'failed_before_dispatch',
+        isError: true,
+        content: [{ type: 'text', text: errorMessageFrom(error) ?? 'Unknown error.' }],
+      }),
+    }
   }
 }

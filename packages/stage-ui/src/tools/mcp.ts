@@ -8,10 +8,8 @@ import { z } from 'zod'
 
 import { McpToolClient } from './mcp-client'
 import {
-  formatMcpCallRejection,
-  formatMcpDiscoveryError,
   formatMcpDiscoveryResult,
-  parseMcpProxyArguments,
+  prepareMcpProxyCall,
   projectMcpToolResult,
 } from './mcp-result'
 
@@ -153,16 +151,13 @@ export async function createMcpTools(runtime: McpToolRuntime, registration: McpT
           strict: true,
           execute: async ({ name }, options?: McpExecutionOptions) => {
             if (name && !isProxyTarget(name))
-              return formatMcpDiscoveryError(`MCP tool is unavailable or disabled: ${name}`)
+              return formatMcpDiscoveryResult({ ok: false, reason: 'unavailable', name })
 
             const discoveryKey = options?.attribution?.turnId
               ? JSON.stringify([options.attribution.sessionId, options.attribution.turnId, name || null])
               : undefined
-            if (discoveryKey && endedDiscoveries.has(discoveryKey)) {
-              return formatMcpDiscoveryError(name
-                ? `MCP tool discovery for ${name} already ended for this assistant turn. Do not look up this tool again during this turn.`
-                : 'MCP tool discovery already ended for this assistant turn. Do not list the MCP tool catalog again during this turn.')
-            }
+            if (discoveryKey && endedDiscoveries.has(discoveryKey))
+              return formatMcpDiscoveryResult({ ok: false, reason: 'ended', name })
 
             const discovery = await client.discover(name || undefined, descriptor => isProxyTarget(descriptor.name))
             if (!discovery.ok)
@@ -179,14 +174,12 @@ export async function createMcpTools(runtime: McpToolRuntime, registration: McpT
           execute: async ({ name, arguments: argumentsJson }, options?: McpExecutionOptions) => {
             if (options?.signal?.aborted)
               return projectMcpToolResult(await client.invoke({ name, arguments: {} }, options))
-            if (!isProxyTarget(name))
-              return formatMcpCallRejection(new Error(`MCP server is not available through secondary routing: ${name}`))
 
-            const parsed = parseMcpProxyArguments(argumentsJson)
-            if (!parsed.ok)
-              return formatMcpCallRejection(parsed.error)
+            const prepared = prepareMcpProxyCall(name, argumentsJson, isProxyTarget(name))
+            if (!prepared.ok)
+              return prepared.result
 
-            return projectMcpToolResult(await client.invoke({ name, arguments: parsed.arguments }, options))
+            return projectMcpToolResult(await client.invoke({ name, arguments: prepared.arguments }, options))
           },
           // NOTICE:
           // OpenAI rejects the schemas that z.unknown() and z.record() produce here.
