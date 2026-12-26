@@ -100,18 +100,11 @@ export const MCP_AGENT_EXECUTION_PROMPT = [
 ].join('\n')
 
 /**
- * Creates MCP proxy tools backed by a runtime-provided transport.
- *
- * Discovery returns descriptors, an explicit empty-catalog message, or an MCP
- * error result. Runtime owners register these tools in the shared LLM tool store.
- * After an empty, unavailable, or failed result, the same discovery does not reach
- * the runtime again in that assistant turn. Each tool set keeps its own outcomes.
- * The host can supply connected server names and direct descriptors at registration.
- * The host can limit generic routing to external servers with `proxyServers`.
- * Live discovery supplies current schemas and never grants execution authority.
- * Generic list/call proxies are disabled by default. A Host that needs the
- * secondary route must opt into `proxy: 'explicit'` (Host-selected calls) or
- * `proxy: 'active'` (an intentionally model-visible route).
+ * After an empty, unavailable, or failed discovery, the same lookup does not
+ * reach the runtime again in that assistant turn. Each tool set keeps its own
+ * outcomes. Live discovery supplies current schemas and never grants execution
+ * authority. Generic list and call proxies stay disabled unless `proxy` opts
+ * into `'explicit'` or `'active'`.
  */
 export async function createMcpTools(runtime: McpToolRuntime, registration: McpToolRegistration = {}): Promise<McpRuntimeTool[]> {
   const index = registration.servers?.length
