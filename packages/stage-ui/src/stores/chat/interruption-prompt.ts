@@ -21,11 +21,6 @@ function describeInterruption({ cause, playback }: StoredVoiceInterruption) {
   return `- ${facts.join(' ')}`
 }
 
-/**
- * Describes the most recent voice interruptions for the system prompt, in at most 2,048 UTF-8 bytes.
- * If the description is larger, the text gives only the number of interruptions.
- * Returns an empty string when there are no records.
- */
 export function composeInterruptionPrompt(records: readonly StoredVoiceInterruption[] | undefined): string {
   if (!records?.length)
     return ''
