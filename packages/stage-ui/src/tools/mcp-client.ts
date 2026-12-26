@@ -61,10 +61,11 @@ export class McpToolClient {
     this.runtime = runtime
   }
 
-  async discover(name?: string): Promise<McpDiscoveryResult> {
+  async discover(name?: string, predicate?: (descriptor: McpToolDescriptor) => boolean): Promise<McpDiscoveryResult> {
     try {
-      const tools = (await this.runtime.listTools(name))
+      const listed = (await this.runtime.listTools(name))
         .filter(tool => tool.exposure !== 'disabled')
+      const tools = predicate ? listed.filter(predicate) : listed
       if (name) {
         const selected = tools.find(tool => tool.name === name)
         if (selected)
@@ -81,7 +82,6 @@ export class McpToolClient {
     }
   }
 
-  /** Classifies pre-dispatch aborts as `failed_before_dispatch` and thrown transport errors as `outcome_unknown`. */
   async invoke(payload: McpCallToolPayload, options?: McpExecutionOptions): Promise<McpCallToolResult> {
     if (options?.signal?.aborted)
       return callErrorResult('failed_before_dispatch', options.signal.reason)
