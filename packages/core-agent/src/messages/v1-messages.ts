@@ -215,7 +215,6 @@ function renderV1Entry(
   return result
 }
 
-/** Copies the native messages of a round without the calls that have no result. */
 function omitUnresolvedCalls(messages: Message[], round: GenerationRound): Message[] {
   const unresolved = new Set(round.toolInvocations.filter(call => !isSettled(call)).map(call => call.callId))
   if (unresolved.size === 0)
