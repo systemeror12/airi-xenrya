@@ -2,6 +2,7 @@ import en from '@proj-airi/i18n/locales/en'
 
 import { PiniaColada } from '@pinia/colada'
 import { seedProfileSetting } from '@proj-airi/stage-shared/storage'
+import { setupSynced } from '@proj-airi/stage-ui/libs/pinia'
 import { useProviderConfigStore } from '@proj-airi/stage-ui/stores/providers/config'
 import { useProviderStore } from '@proj-airi/stage-ui/stores/providers/provider'
 import { createPinia, disposePinia } from 'pinia'
@@ -19,9 +20,12 @@ const providerId = 'openai-audio-speech'
 
 describe('openai speech settings page', () => {
   let pinia: ReturnType<typeof createPinia>
+  let synced: ReturnType<typeof setupSynced>
 
   beforeEach(() => {
-    pinia = createPinia()
+    // The apps synchronize the stores between windows, and the plugin rejects an action result that it cannot clone.
+    synced = setupSynced({ profileId: crypto.randomUUID() })
+    pinia = createPinia().use(synced.pinia)
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response(new Uint8Array([1, 2, 3]), {
       status: 200,
       headers: { 'Content-Type': 'audio/mpeg' },
@@ -43,7 +47,7 @@ describe('openai speech settings page', () => {
     await router.push('/')
     return await render(OpenAISpeechPage, {
       global: {
-        plugins: [pinia, PiniaColada, router, createI18n({ legacy: false, locale: 'en', messages: { en } })],
+        plugins: [synced.vue, pinia, PiniaColada, router, createI18n({ legacy: false, locale: 'en', messages: { en } })],
         directives: { motion: {} },
       },
     })
