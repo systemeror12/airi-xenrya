@@ -59,20 +59,20 @@ describe('openai-audio-speech provider', () => {
     const result = await checkConfig({ apiKey: 'sk-test', baseUrl })
 
     expect(result.valid).toBe(false)
-    expect(result.reason).toBe('Base URL is not absolute. Try to include a scheme (http:// or https://).')
+    expect(result.reason).toBe('Enter a full base URL that starts with http:// or https://.')
   })
 
   it('rejects a blank API key', async () => {
     const result = await checkConfig({ apiKey: '   ', baseUrl: 'http://localhost:8000/v1' })
 
     expect(result.valid).toBe(false)
-    expect(result.reason).toBe('API Key is required')
+    expect(result.reason).toBe('Enter an API key.')
   })
 
   it('rejects a blank base URL', async () => {
     const result = await checkConfig({ apiKey: 'sk-test', baseUrl: '   ' })
 
     expect(result.valid).toBe(false)
-    expect(result.reason).toBe('Base URL is required.')
+    expect(result.reason).toBe('Enter a base URL.')
   })
 })

@@ -7,6 +7,7 @@ import { createOpenAICompatibleProvider } from '../../../xsai'
 import { defineProvider } from '../../registry'
 
 const OPENAI_BASE_URL = 'https://api.openai.com/v1/'
+const INVALID_BASE_URL_MESSAGE = 'Enter a full base URL that starts with http:// or https://.'
 
 const openAIAudioConfigSchema = z.object({
   apiKey: z.string(),
@@ -63,24 +64,24 @@ function createAudioValidators<TConfig extends AudioConfig>() {
           const baseUrl = config.baseUrl?.trim() ?? ''
 
           if (!apiKey)
-            errors.push({ error: new Error('API Key is required') })
+            errors.push({ error: new Error('Enter an API key.') })
           if (!baseUrl)
-            errors.push({ error: new Error('Base URL is required.') })
+            errors.push({ error: new Error('Enter a base URL.') })
 
           if (baseUrl) {
             try {
               // `localhost:8000/v1` parses as a URL with the scheme `localhost:`.
               if (!['http:', 'https:'].includes(new URL(baseUrl).protocol))
-                errors.push({ error: new Error('Base URL is not absolute. Try to include a scheme (http:// or https://).') })
+                errors.push({ error: new Error(INVALID_BASE_URL_MESSAGE) })
             }
             catch {
-              errors.push({ error: new Error('Base URL is not absolute. Try to include a scheme (http:// or https://).') })
+              errors.push({ error: new Error(INVALID_BASE_URL_MESSAGE) })
             }
           }
 
           return {
             errors,
-            reason: errors.map(item => (item.error as Error).message).join(', '),
+            reason: errors.map(item => (item.error as Error).message).join('\n'),
             reasonKey: '',
             valid: errors.length === 0,
           }

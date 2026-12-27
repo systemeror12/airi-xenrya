@@ -88,7 +88,7 @@ describe('openai speech settings page', () => {
 
     await expect.element(testVoice, { timeout: 4000 }).toBeEnabled()
     await expect.poll(() => useProviderConfigStore(pinia).getProvider(providerId)?.status, { timeout: 4000 }).toBe('configured')
-    await expect.element(screen.getByText('Configuration validation success'), { timeout: 4000 }).toBeVisible()
+    await expect.element(screen.getByText('Provider is ready'), { timeout: 4000 }).toBeVisible()
   })
 
   // https://github.com/moeru-ai/airi/issues/2447
@@ -108,7 +108,7 @@ describe('openai speech settings page', () => {
 
     await expect.poll(() => useProviderConfigStore(pinia).getProvider(providerId)?.status, { timeout: 4000 }).toBe('configured')
     await expect.poll(moduleSpeechProviderIds, { timeout: 4000 }).toContain(providerId)
-    await expect.element(screen.getByText('Configuration validation success'), { timeout: 4000 }).toBeVisible()
+    await expect.element(screen.getByText('Provider is ready'), { timeout: 4000 }).toBeVisible()
 
     await screen.getByRole('button', { name: 'Test Voice', exact: true }).click()
 
@@ -121,8 +121,9 @@ describe('openai speech settings page', () => {
     seedProvider({ apiKey: 'issue-2447-test-key', baseUrl: 'localhost:8000/v1' })
     const screen = await renderPage()
 
-    await expect.element(screen.getByText('Configuration validation failed'), { timeout: 4000 }).toBeVisible()
-    await expect.element(screen.getByText(/Base URL is not absolute/)).toBeVisible()
+    await expect.element(screen.getByText('Provider check failed'), { timeout: 4000 }).toBeVisible()
+    await expect.element(screen.getByText('Enter a full base URL that starts with http:// or https://.')).toBeVisible()
+    await expect.element(screen.getByRole('button', { name: 'Continue anyway', exact: true })).toBeVisible()
     expect(moduleSpeechProviderIds()).not.toContain(providerId)
   })
 })

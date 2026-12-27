@@ -135,7 +135,7 @@ const {
     <!-- The advanced section starts collapsed, so the status shows here. -->
     <template #basic-settings>
       <Alert v-if="!isValid && isValidating === 0 && validationMessage" tone="danger" :title="t('settings.dialogs.onboarding.validationFailed')">
-        <div :class="['whitespace-pre-wrap break-all']">
+        <div :class="['whitespace-pre-wrap', 'break-words']">
           {{ validationMessage }}
         </div>
         <template #actions>
