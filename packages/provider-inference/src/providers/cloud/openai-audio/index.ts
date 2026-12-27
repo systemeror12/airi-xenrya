@@ -45,7 +45,8 @@ function normalizeBaseUrl(baseUrl: string | undefined) {
 
 function createAudioProvider(config: AudioConfig) {
   return createOpenAICompatibleProvider({
-    apiKey: config.apiKey.trim(),
+    // The settings page reads the static catalogs before the user saves a key.
+    apiKey: config.apiKey?.trim() ?? '',
     baseURL: normalizeBaseUrl(config.baseUrl),
   })
 }
@@ -68,11 +69,9 @@ function createAudioValidators<TConfig extends AudioConfig>() {
 
           if (baseUrl) {
             try {
-              const url = new URL(baseUrl)
-              if (!url.host)
+              // `localhost:8000/v1` parses as a URL with the scheme `localhost:`.
+              if (!['http:', 'https:'].includes(new URL(baseUrl).protocol))
                 errors.push({ error: new Error('Base URL is not absolute. Try to include a scheme (http:// or https://).') })
-              else if (!baseUrl.endsWith('/'))
-                errors.push({ error: new Error('Base URL must end with a trailing slash (/).') })
             }
             catch {
               errors.push({ error: new Error('Base URL is not absolute. Try to include a scheme (http:// or https://).') })
