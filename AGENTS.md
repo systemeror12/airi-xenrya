@@ -191,6 +191,18 @@ These rules name the standard implementation for common helpers. The [`enforce-r
   - Write "for example" and "that is". Do not write "e.g.", "i.e.", or "etc.".
   - Write an instruction in 20 words or fewer. Write a description in 25 words or fewer.
   - Put a condition before its command.
+- Also obey these rules in each chat reply, question, report, commit message, PR, and issue:
+  - Use everyday words to tell what happens for a person who uses or runs the software.
+  - If a technical term or an acronym is necessary, explain it in plain words next to it.
+  - In a PR or an issue, state the fault, the improvement, and each side effect that a person sees.
+  - Name only the code that a reviewer needs. Leave out lists of code names and chains of ticket IDs.
+  - State the point first. Leave out filler, such as "at its core", "the key insight", or "TL;DR".
+  - Use sentence case. Except in a list of items, use no more than two commas in a sentence.
+  - Do not use an em dash (U+2014). Use a period, a comma, a colon, or parentheses.
+  - In chat, use short bullets or `Option A` and `Option B` blocks. Limit a table to three short columns.
+  - Ask one decision in each numbered question, in 2 to 4 lines. Give a recommended answer and a one-sentence reason.
+  - In chat, describe code facts in plain words. Keep `file:line` paths, database names, and step IDs in repository documents.
+  - Give each concept one name. If `GLOSSARY.md` has a term for it, use that term.
 
 ## Git and Pull Requests
 
@@ -264,3 +276,7 @@ Two contexts: client (`GLOSSARY.md`, `docs/ai/adr/`) and server (`server/GLOSSAR
 ### Tech stack
 
 `docs/ai/stack.md`. See `docs/agents/stack.md`.
+
+### Validation
+
+Before a typecheck, build, test, lint, or `pnpm install`, read `docs/agents/validation.md`. It gives the shared lock, the concurrency limits, and local environment fixes.
